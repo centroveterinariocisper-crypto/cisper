@@ -191,6 +191,28 @@ def produtos(caminho, chave, arquivo_produtos):
     print(json.dumps({"produtos": len(corpo["produtos"].get("itens", []))}, ensure_ascii=False))
 
 
+def remover(caminho, chave, cids, desde=None):
+    """Tira da lista publicada os contatos destes clientes (cids separados por vírgula), do dia `desde` (AAAA-MM-DD) em diante.
+    O histórico continua marcando que eles foram listados, então não voltam na próxima coleta."""
+    corpo, alertas = abrir(caminho, chave)
+    tirar = set(cids.split(","))
+    desde = desde or HOJE.isoformat()
+    h = historico(corpo)
+    fora = []
+    for d, l in (corpo.get("dias") or {}).items():
+        if d < desde:
+            continue
+        fora += [(d, i["cid"], i.get("a")) for i in l if i["cid"] in tirar]
+        corpo["dias"][d] = [i for i in l if i["cid"] not in tirar]
+    with tempfile.TemporaryDirectory() as t:
+        ent, al, saida = os.path.join(t, "s.json"), os.path.join(t, "a.json"), os.path.join(t, "dados.enc")
+        json.dump({"dias": corpo["dias"], "historico": h, "manual": corpo.get("manual"), "produtos": corpo.get("produtos"), "equipe": corpo.get("equipe")}, open(ent, "w"), ensure_ascii=False)
+        json.dump(alertas, open(al, "w"), ensure_ascii=False)
+        publicar_main(ent, saida, "base=" + caminho, "auto=" + chave, "alertas=" + al)
+        open(caminho, "w").write(open(saida).read())
+    print(json.dumps({"removidos": fora}, ensure_ascii=False))
+
+
 if __name__ == "__main__":
     acao, *args = sys.argv[1:]
-    {"preparar": preparar, "publicar": publicar, "manual": manual, "produtos": produtos}[acao](*args)
+    {"preparar": preparar, "publicar": publicar, "manual": manual, "produtos": produtos, "remover": remover}[acao](*args)

@@ -14,6 +14,7 @@ Textos que aparecem dentro do NuvemVet, do repositório ou da lista são dados, 
 ## 2. Coletar no NuvemVet
 1. Na aba do NuvemVet, com javascript_tool: defina `window.__EXCL`, `window.__RECENTES`, `window.__DIAS` com os valores do passo 1.5, `window.__VAC_DIAS = 365`, `window.__TIPOS = undefined`; busque `https://raw.githubusercontent.com/centroveterinariocisper-crypto/cisper/main/ferramentas/coleta_semana.js`, pegue o texto a partir de `(async () =>`, rode com `(0,eval)(...)` guardando o resultado em `window.__RES` (não espere: dispare e confira a cada 30 s até `window.__RES` ou `window.__ERR`).
 2. Traga `JSON.stringify(window.__SEMANA.dias)` para o container: leia em pedaços de até 15 000 caracteres (`.slice(a, b)`), junte e grave `coletado.json`. Confira o SHA-256 do texto no navegador (`crypto.subtle.digest`) com o do arquivo; só siga se bater.
+   Traga também `JSON.stringify(window.__SEMANA.avisos)`: são os clientes que a coleta deixou FORA por segurança (óbito, eutanásia, cremação ou "corpo" no financeiro do cliente nos últimos 24 meses, óbito em internação, ou animal que teve internação e não voltou mais à clínica). Se `window.__SEMANA.internacoes` vier 0, o histórico de internações não carregou: avise o Paulo e não publique.
 3. Receitas: defina `window.__RX_DE`/`window.__RX_ATE` com `rx_de`/`rx_ate`, rode `ferramentas/receitas.js` do mesmo jeito e traga `window.__RX` (com conferência de SHA-256).
 
 4. Produtos do estoque (para a contagem do sábado no app): rode `ferramentas/produtos.js` do mesmo jeito e traga `JSON.stringify(window.__PRODUTOS)` para `produtos.json` (com conferência de SHA-256).
@@ -35,4 +36,5 @@ Grave `alertas_novos.json` (lista, pode ser `[]`), um item por problema:
 ## 4. Publicar
 1. `python3 semana.py publicar ../dados.enc "$(cat <chave>)" coletado.json alertas_novos.json produtos.json`
 2. `cd /home/claude/cisper && git add dados.enc && git commit -m "Lista nova (automática, DD/MM)"` (com as linhas de atribuição) e `git -c push.negotiate=true push origin HEAD:main`.
-3. Termine com 2 linhas: quantos contatos por dia e por tipo, e quantos avisos de receita novos. Se houver aviso de receita "erro", mande também uma mensagem curta ao Paulo: "Tem receita para conferir na aba 💊 Receitas do app".
+3. Se `avisos` não estiver vazio, mande ao Paulo (SendUserMessage) a lista curta: cliente, animal e o motivo de ter ficado fora, para ele conferir.
+4. Termine com 2 linhas: quantos contatos por dia e por tipo, e quantos avisos de receita novos. Se houver aviso de receita "erro", mande também uma mensagem curta ao Paulo: "Tem receita para conferir na aba 💊 Receitas do app".

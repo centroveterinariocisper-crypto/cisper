@@ -33,7 +33,7 @@ App da recepção com as mensagens de WhatsApp do dia (pós-atendimento, vacinas
 - **Depois do orçamento:** um contato, 2 dias depois, perguntando como o animal está, sem falar do orçamento. Fica de fora quem já pagou metade, fez exame ou ticket de R$ 400 ou mais.
 - **Cliente sumido:** sem visita entre 6 meses e 2 anos, quem mais gastou primeiro, 20 por dia.
 - **Pós-atendimento com receita:** a mensagem cita os remédios da receita do dia e pergunta se o tutor está conseguindo dar certinho.
-- **Para todos:** sem animal com óbito ou eutanásia; no máximo uma mensagem por semana por cliente; cliente parado só a cada 4 meses; quem tem "NÃO ENVIAR WHATSAPP" nas anotações do NuvemVet nunca entra.
+- **Para todos:** sem animal com óbito ou eutanásia; cliente que teve óbito, eutanásia, cremação ou "corpo" no financeiro (qualquer animal) ou óbito em internação nos últimos 24 meses fica fora inteiro; animal que teve internação e não voltou mais à clínica fica fora; o que ficou fora vai como aviso para o Paulo; no máximo uma mensagem por semana por cliente; cliente parado só a cada 4 meses; quem tem "NÃO ENVIAR WHATSAPP" nas anotações do NuvemVet nunca entra.
 - **Divisão:** de segunda a sexta, cada tipo de mensagem é dividido meio a meio entre as duas. No sábado só uma trabalha e a lista inteira do dia é dela. Quem faz cada sábado o Paulo marca no app, na aba "📅 Sábados" (fica gravado em `escala.json` no repositório `cisper-marcas`). Sábado sem ninguém marcado: as duas dividem.
 
 ## Lembretes

@@ -43,6 +43,51 @@
   if (!S.length) return 'NuvemVet não devolveu serviços (base_servicos=0)';
   const morto = new Set(S.filter(s => MORTE.test(s.svc)).map(s => s.cid + '|' + s.an.toLowerCase()));
   for (const x of (window.__OBITOS || [])) morto.add(String(x).toLowerCase()); // óbitos informados pela recepção no app
+  // Óbito/eutanásia em QUALQUER animal do cliente nos últimos 24 meses: o cliente inteiro fica fora da lista (aviso para o Paulo).
+  // Procura no financeiro de serviços e de produtos desde 2015 (cremação, corpo, eutanásia etc.) e no histórico de internações.
+  const lim24 = add(-730);
+  const MOTIVO = new Map(); // cid -> motivo (cliente bloqueado)
+  const mot = (cid, txt) => { if (!MOTIVO.has(cid)) MOTIVO.set(cid, txt); };
+  for (const s of S) if (MORTE.test(s.svc) && s.d >= lim24) mot(s.cid, `${s.svc} (${s.an || 'sem animal'}) em ${br(s.d)}`);
+  for (const [u, iSvc, iCid, iAn] of [[`financeiro_servicos.php?acao=relatorio_detalhado&data_inicio=2015-01-01&data_final=${iso(add(-915))}`, 2, 3, 5], [`financeiro_produtos.php?acao=relatorio_detalhado&data_inicio=2015-01-01&data_final=${iso(hoje)}`, 2, 3, -1]]) {
+    try {
+      const d = await doc(u);
+      const t = [...d.querySelectorAll('table')].sort((a, b) => b.querySelectorAll('tbody tr').length - a.querySelectorAll('tbody tr').length)[0];
+      for (const tr of t ? t.querySelectorAll('tbody tr') : []) {
+        const c = tdx(tr).map(x => norm(x.textContent)); const dt = pd(c[0]);
+        if (!dt || !MORTE.test(c[iSvc] || '')) continue;
+        if (iAn >= 0 && c[iAn]) morto.add(c[iCid] + '|' + c[iAn].toLowerCase());
+        if (dt >= lim24) mot(c[iCid], `${c[iSvc]}${iAn >= 0 ? ' (' + c[iAn] + ')' : ''} em ${br(dt)}`);
+      }
+    } catch (e) {}
+  }
+  // Internações: óbito na internação = morto (cliente fora se foi nos últimos 24 meses); qualquer internação = o animal fica fora (aviso)
+  const INTERN = new Map(); // cid|animal -> texto
+  {
+    const strip = (h) => norm(String(h).replace(/<[^>]+>/g, ' '));
+    const cols = Array.from({ length: 11 }, (_, i) => ({ data: i, name: '', searchable: true, orderable: false, search: { value: '', regex: false } }));
+    let nInt = 0;
+    for (let st = 0; st < 5000; st += 50) {
+      let j; try { j = await fetch('ajax/internment.php?' + jQuery.param({ draw: 1, columns: cols, order: [], start: st, length: 50, search: { value: '', regex: false }, action: 'history', start_date: '', end_date: '' })).then(r => r.json()); } catch (e) { break; }
+      const rows = j.data || [];
+      for (const d of rows) {
+        const cid = (String(d[0]).match(/id_cliente=(\d+)/) || [])[1]; if (!cid) continue;
+        const an = strip(d[1]), sit = strip(d[6]), adm = pd(strip(d[7])), fim = pd(strip(d[8])) || adm;
+        nInt++;
+        if (/[óo]bito/i.test(sit)) { morto.add(cid + '|' + an.toLowerCase()); if (fim && fim >= lim24) mot(cid, `óbito na internação (${an}) em ${br(fim)}`); }
+        else {
+          // Teve alta: só fica fora se o animal NÃO apareceu na clínica depois da alta (se voltou, está vivo)
+          const k = cid + '|' + an.toLowerCase();
+          const voltou = fim && S.some(s => s.cid === cid && s.an.toLowerCase() === an.toLowerCase() && s.d > fim);
+          if (!voltou && !/internad/i.test(sit)) INTERN.set(k, `${an} teve internação (${sit.toLowerCase()}, ${adm ? br(adm) : '?'}) e não voltou mais à clínica`);
+          if (/internad/i.test(sit)) INTERN.set(k, `${an} está internado agora`);
+        }
+      }
+      if (rows.length < 50) break;
+    }
+    window.__NINT = nInt;
+  }
+  const AVISOS = []; // o que ficou fora por segurança: vai para o Paulo
   const cli = new Map();
   for (const s of S) {
     const o = cli.get(s.cid) || { cid: s.cid, nome: s.cli, ult: s.d, total: 0, dias: new Set(), an: new Map() };
@@ -192,10 +237,17 @@
   const gen = (cid, a) => { const gs = new Set(String(a || '').split(/,| e /).map(x => x.trim()).filter(Boolean).map(n => SX.get(cid + '|' + n.toLowerCase()) || '?')); return gs.has('?') || !gs.size ? '?' : gs.size === 1 ? [...gs][0] : 'x'; };
   const fone = (t) => t.length >= 10 ? (t.startsWith('55') && t.length >= 12 ? t : '55' + t) : '';
   const dias = Object.fromEntries(DIAS.map(s => [s, []]));
+  const fora = (i, motivo) => AVISOS.push({ t: i.t, cid: i.cid, c: i.c, a: i.a, motivo });
   for (const i of itens) {
     const f = fichas.get(i.cid) || { tel: '', obitos: [] };
-    if (i.ans) { const vivos = i.ans.filter(n => !f.obitos.includes(n.toLowerCase())); delete i.ans; if (!vivos.length) continue; i.a = junta(vivos); i.n = vivos.length; }
-    else if (i.a && f.obitos.includes(i.a.toLowerCase())) continue;
+    if (MOTIVO.has(i.cid)) { fora(i, MOTIVO.get(i.cid)); continue; }
+    const nomes = i.ans || String(i.a || '').split(/, | e /).filter(Boolean);
+    const vivos = nomes.filter(n => !f.obitos.includes(n.toLowerCase()) && !morto.has(i.cid + '|' + n.toLowerCase()));
+    const semInt = vivos.filter(n => !INTERN.has(i.cid + '|' + n.toLowerCase()));
+    for (const n of vivos) if (INTERN.has(i.cid + '|' + n.toLowerCase())) fora({ ...i, a: n }, INTERN.get(i.cid + '|' + n.toLowerCase()));
+    delete i.ans;
+    if (!semInt.length) continue;
+    if (semInt.length !== nomes.length) { i.a = junta(semInt); if (i.n) i.n = semInt.length; }
     i.tel = fone(f.tel); i.g = gen(i.cid, i.a);
     const dia = i.dia; delete i.dia;
     dias[dia].push(i);
@@ -205,12 +257,14 @@
     const f = fichas.get(i.cid) || { tel: '', obitos: [] };
     if (i.a && f.obitos.includes(i.a.toLowerCase())) continue;
     if (di_ >= DIAS.length) break;
+    if (MOTIVO.has(i.cid)) { fora(i, MOTIVO.get(i.cid)); continue; }
+    if (INTERN.has(i.cid + '|' + String(i.a).toLowerCase())) { fora(i, INTERN.get(i.cid + '|' + String(i.a).toLowerCase())); continue; }
     i.tel = fone(f.tel); i.g = gen(i.cid, i.a);
     dias[DIAS[di_]].push(i);
     if (++n === 20) { n = 0; di_++; }
   }
-  window.__SEMANA = { gerado_em: new Date().toISOString(), base_servicos: S.length, dias };
+  window.__SEMANA = { gerado_em: new Date().toISOString(), base_servicos: S.length, internacoes: window.__NINT || 0, dias, avisos: AVISOS };
   const resumo = {};
   for (const s of DIAS) { const c = {}; for (const i of dias[s]) c[i.t] = (c[i.t] || 0) + 1; resumo[s] = { c, chars: JSON.stringify(dias[s]).length }; }
-  return JSON.stringify({ base_servicos: S.length, resumo });
+  return JSON.stringify({ base_servicos: S.length, internacoes: window.__NINT || 0, fora_por_seguranca: AVISOS.length, resumo });
 })()

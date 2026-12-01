@@ -47,8 +47,8 @@
   // Procura no financeiro de serviços e de produtos desde 2015 (cremação, corpo, eutanásia etc.) e no histórico de internações.
   const lim24 = add(-730);
   const MOTIVO = new Map(); // cid -> motivo (cliente bloqueado)
-  const mot = (cid, txt) => { if (!MOTIVO.has(cid)) MOTIVO.set(cid, txt); };
-  for (const s of S) if (MORTE.test(s.svc) && s.d >= lim24) mot(s.cid, `${s.svc} (${s.an || 'sem animal'}) em ${br(s.d)}`);
+  const mot = (cid, txt, dt) => { const m = MOTIVO.get(cid); if (!m || dt > m.dt) MOTIVO.set(cid, { txt, dt }); };
+  for (const s of S) if (MORTE.test(s.svc) && s.d >= lim24) mot(s.cid, `${s.svc} (${s.an || 'sem animal'}) em ${br(s.d)}`, s.d);
   for (const [u, iSvc, iCid, iAn] of [[`financeiro_servicos.php?acao=relatorio_detalhado&data_inicio=2015-01-01&data_final=${iso(add(-915))}`, 2, 3, 5], [`financeiro_produtos.php?acao=relatorio_detalhado&data_inicio=2015-01-01&data_final=${iso(hoje)}`, 2, 3, -1]]) {
     try {
       const d = await doc(u);
@@ -57,7 +57,7 @@
         const c = tdx(tr).map(x => norm(x.textContent)); const dt = pd(c[0]);
         if (!dt || !MORTE.test(c[iSvc] || '')) continue;
         if (iAn >= 0 && c[iAn]) morto.add(c[iCid] + '|' + c[iAn].toLowerCase());
-        if (dt >= lim24) mot(c[iCid], `${c[iSvc]}${iAn >= 0 ? ' (' + c[iAn] + ')' : ''} em ${br(dt)}`);
+        if (dt >= lim24) mot(c[iCid], `${c[iSvc]}${iAn >= 0 ? ' (' + c[iAn] + ')' : ''} em ${br(dt)}`, dt);
       }
     } catch (e) {}
   }
@@ -74,7 +74,7 @@
         const cid = (String(d[0]).match(/id_cliente=(\d+)/) || [])[1]; if (!cid) continue;
         const an = strip(d[1]), sit = strip(d[6]), adm = pd(strip(d[7])), fim = pd(strip(d[8])) || adm;
         nInt++;
-        if (/[óo]bito/i.test(sit)) { morto.add(cid + '|' + an.toLowerCase()); if (fim && fim >= lim24) mot(cid, `óbito na internação (${an}) em ${br(fim)}`); }
+        if (/[óo]bito/i.test(sit)) { morto.add(cid + '|' + an.toLowerCase()); if (fim && fim >= lim24) mot(cid, `óbito na internação (${an}) em ${br(fim)}`, fim); }
         else {
           // Teve alta: só fica fora se o animal NÃO apareceu na clínica depois da alta (se voltou, está vivo)
           const k = cid + '|' + an.toLowerCase();
@@ -88,6 +88,8 @@
     window.__NINT = nInt;
   }
   const AVISOS = []; // o que ficou fora por segurança: vai para o Paulo
+  // Cliente com óbito recente: o contato só sai se TODOS os animais citados vieram à clínica depois do óbito (estão vivos)
+  const bloq = (cid, nomes) => { const m = MOTIVO.get(cid); if (!m) return null; const ok = nomes.length && nomes.every(n => S.some(s => s.cid === cid && s.an.toLowerCase() === n.toLowerCase() && s.d > m.dt)); return ok ? null : m.txt; };
   const cli = new Map();
   for (const s of S) {
     const o = cli.get(s.cid) || { cid: s.cid, nome: s.cli, ult: s.d, total: 0, dias: new Set(), an: new Map() };
@@ -240,8 +242,8 @@
   const fora = (i, motivo) => AVISOS.push({ t: i.t, cid: i.cid, c: i.c, a: i.a, motivo });
   for (const i of itens) {
     const f = fichas.get(i.cid) || { tel: '', obitos: [] };
-    if (MOTIVO.has(i.cid)) { fora(i, MOTIVO.get(i.cid)); continue; }
     const nomes = i.ans || String(i.a || '').split(/, | e /).filter(Boolean);
+    const bq = bloq(i.cid, nomes); if (bq) { fora(i, bq); continue; }
     const vivos = nomes.filter(n => !f.obitos.includes(n.toLowerCase()) && !morto.has(i.cid + '|' + n.toLowerCase()));
     const semInt = vivos.filter(n => !INTERN.has(i.cid + '|' + n.toLowerCase()));
     for (const n of vivos) if (INTERN.has(i.cid + '|' + n.toLowerCase())) fora({ ...i, a: n }, INTERN.get(i.cid + '|' + n.toLowerCase()));
@@ -257,7 +259,7 @@
     const f = fichas.get(i.cid) || { tel: '', obitos: [] };
     if (i.a && f.obitos.includes(i.a.toLowerCase())) continue;
     if (di_ >= DIAS.length) break;
-    if (MOTIVO.has(i.cid)) { fora(i, MOTIVO.get(i.cid)); continue; }
+    const bq = bloq(i.cid, [String(i.a || '')].filter(Boolean)); if (bq) { fora(i, bq); continue; }
     if (INTERN.has(i.cid + '|' + String(i.a).toLowerCase())) { fora(i, INTERN.get(i.cid + '|' + String(i.a).toLowerCase())); continue; }
     i.tel = fone(f.tel); i.g = gen(i.cid, i.a);
     dias[DIAS[di_]].push(i);
